@@ -1,0 +1,103 @@
+from typing import Optional, List
+from sqlalchemy.orm import Session
+from app.db.models import Evaluation, DriftSnapshot
+from app.metrics.calibration import full_calibration_report
+from app.metrics.drift import detect_drift
+from app.core.config import get_settings
+
+
+class MonitoringService:
+    def __init__(self, db: Session):
+        self.db = db
+        self.settings = get_settings()
+
+    def get_calibration(self, batch_id: Optional[str] = None, use_hierarchy: bool = True) -> dict:
+        q = self.db.query(Evaluation).filter(Evaluation.human_score.isnot(None))
+        if batch_id:
+            q = q.filter(Evaluation.batch_id == batch_id)
+        rows = q.all()
+        if not rows:
+            return {"n_samples": 0, "message": "No human-labeled evaluations found"}
+
+        if use_hierarchy:
+            preds = [r.hierarchy_score for r in rows if r.hierarchy_score is not None]
+        else:
+            preds = [r.single_score for r in rows if r.single_score is not None]
+        humans = [r.human_score for r in rows if r.human_score is not None]
+
+        n = min(len(preds), len(humans))
+        return full_calibration_report(preds[:n], humans[:n])
+
+    def compute_drift(
+        self,
+        current_batch_id: str,
+        reference_batch_id: str,
+        use_hierarchy: bool = True,
+    ) -> dict:
+        def scores(batch_id: str) -> List[float]:
+            rows = self.db.query(Evaluation).filter(Evaluation.batch_id == batch_id).all()
+            out: List[float] = []
+            for r in rows:
+                # Prefer the hierarchy score; fall back to the single-judge score so
+                # batches scored without a hierarchy are still comparable.
+                s = r.hierarchy_score if use_hierarchy and r.hierarchy_score is not None else r.single_score
+                if s is not None:
+                    out.append(s)
+            return out
+
+        ref = scores(reference_batch_id)
+        cur = scores(current_batch_id)
+        report = detect_drift(
+            ref,
+            cur,
+            psi_threshold=self.settings.psi_threshold,
+            kl_threshold=self.settings.kl_threshold,
+        )
+        report["batch_id"] = current_batch_id
+        report["reference_batch_id"] = reference_batch_id
+
+        snap = DriftSnapshot(
+            batch_id=current_batch_id,
+            reference_batch_id=reference_batch_id,
+            psi=report["psi"],
+            kl_divergence=report["kl_divergence"],
+            mean_score_shift=report["mean_score_shift"],
+            n_samples=report["n_samples"],
+            details=report,
+        )
+        self.db.add(snap)
+        self.db.commit()
+        return report
+
+    def recent_stats(self, limit: int = 200) -> dict:
+        rows = (
+            self.db.query(Evaluation)
+            .order_by(Evaluation.created_at.desc())
+            .limit(limit)
+            .all()
+        )
+        if not rows:
+            return {"count": 0}
+
+        hier = [r.hierarchy_score for r in rows if r.hierarchy_score is not None]
+        single = [r.single_score for r in rows if r.single_score is not None]
+        conf = [r.confidence for r in rows if r.confidence is not None]
+        lat = [r.latency_ms for r in rows if r.latency_ms is not None]
+
+        return {
+            "count": len(rows),
+            "mean_hierarchy_score": float(sum(hier) / len(hier)) if hier else None,
+            "mean_single_score": float(sum(single) / len(single)) if single else None,
+            "mean_confidence": float(sum(conf) / len(conf)) if conf else None,
+            "mean_latency_ms": float(sum(lat) / len(lat)) if lat else None,
+            "batches": list({r.batch_id for r in rows if r.batch_id}),
+        }
+
+    def list_batches(self) -> List[str]:
+        rows = (
+            self.db.query(Evaluation.batch_id)
+            .filter(Evaluation.batch_id.isnot(None))
+            .distinct()
+            .all()
+        )
+        return [r[0] for r in rows]

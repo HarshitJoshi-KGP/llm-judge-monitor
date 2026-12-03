@@ -1,0 +1,30 @@
+# Example prompt versions (also managed via API)
+
+default:
+  version: "1.0"
+  template: |
+    Evaluate the quality of the following OUTPUT given the INPUT.
+
+    INPUT:
+    {input}
+
+    OUTPUT:
+    {output}
+
+    Score from 0 (completely useless) to 10 (excellent). Consider correctness, relevance, completeness and clarity.
+  rubric: "Correctness, Relevance, Completeness, Clarity (equal weight)"
+
+strict_factual:
+  version: "1.1"
+  template: |
+    You are a strict factuality judge. Score ONLY based on factual correctness and grounding.
+    Ignore style and verbosity.
+
+    INPUT / SOURCE:
+    {input}
+
+    OUTPUT TO JUDGE:
+    {output}
+
+    Return a score 0-10.
+  rubric: "Factual correctness is 80% of the score. Hallucinations are heavily penalized."
