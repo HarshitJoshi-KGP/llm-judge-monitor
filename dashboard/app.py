@@ -1,24 +1,65 @@
 """
 Streamlit dashboard for LLM Judge Monitoring.
 Run: streamlit run dashboard/app.py
+
+By default the API runs inside this process on a temporary database with demo data, so one
+command is enough and the app can be hosted on Streamlit Community Cloud.
+Set API_URL (e.g. http://localhost:8000/api/v1) to use a separate API server.
 """
 
-import streamlit as st
-import httpx
-import pandas as pd
-import plotly.express as px
-import plotly.graph_objects as go
-from datetime import datetime
+import asyncio
+import os
+import sys
+import tempfile
+from pathlib import Path
 
-API = st.sidebar.text_input("API base URL", "http://localhost:8000/api/v1")
+import httpx
+import streamlit as st
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+API_URL = os.getenv("API_URL")
 
 st.set_page_config(page_title="LLM Judge Monitor", layout="wide", page_icon="⚖️")
-st.title("⚖️ LLM Judge Evaluation & Monitoring Dashboard")
+st.title("LLM Judge Monitor")
+st.caption("Scores LLM answers, checks the scores against human labels, and detects when the judge drifts.")
+
+
+@st.cache_resource(show_spinner="Loading demo data...")
+def embedded_api():
+    """The FastAPI app in this process, on a fresh database filled by scripts/seed_demo.py."""
+    os.environ["DATABASE_URL"] = f"sqlite:///{tempfile.mkdtemp()}/demo.db"
+    os.environ["DEBUG"] = "false"  # no SQL echo in the logs
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+    from scripts.seed_demo import main as seed
+
+    asyncio.run(seed())
+    client = TestClient(app, raise_server_exceptions=False)
+    client.__enter__()
+    return client
+
+
+def send(method: str, path: str, timeout: float = 60, **kwargs) -> httpx.Response:
+    if API_URL:
+        return httpx.request(method, API_URL.rstrip("/") + path, timeout=timeout, **kwargs)
+    return embedded_api().request(method, "/api/v1" + path, **kwargs)
+
+
+if API_URL:
+    st.sidebar.caption(f"Connected to {API_URL}")
+else:
+    st.sidebar.info(
+        "**Demo mode.** The data is a small seeded set, shared by all visitors and reset on restart. "
+        + ("Scores come from a real model." if os.getenv("OPENAI_API_KEY") else
+           "The judges are keyword-based stand-ins, so scores on your own text mean little.")
+    )
 
 # ---------- Helpers ----------
 def api_get(path: str, **params):
     try:
-        r = httpx.get(f"{API}{path}", params=params, timeout=15)
+        r = send("GET", path, timeout=15, params={k: v for k, v in params.items() if v is not None})
         r.raise_for_status()
         return r.json()
     except Exception as e:
@@ -28,7 +69,7 @@ def api_get(path: str, **params):
 
 def api_post(path: str, json: dict):
     try:
-        r = httpx.post(f"{API}{path}", json=json, timeout=60)
+        r = send("POST", path, json=json)
         r.raise_for_status()
         return r.json()
     except Exception as e:
@@ -84,7 +125,9 @@ if page == "Live Evaluate":
 # ---------- Calibration ----------
 elif page == "Calibration":
     st.header("Calibration vs Human Labels")
-    batch = st.text_input("Filter by batch_id (optional)")
+    known = (api_get("/batches") or {}).get("batches", [])
+    batch = st.selectbox("Batch", ["All"] + sorted(known))
+    batch = None if batch == "All" else batch
     use_h = st.checkbox("Use hierarchy scores", value=True)
     if st.button("Compute Calibration"):
         data = api_get("/calibration", batch_id=batch or None, use_hierarchy=use_h)
@@ -94,7 +137,6 @@ elif page == "Calibration":
             c2.metric("Spearman", f"{data.get('spearman') or 0:.3f}")
             c3.metric("Pearson", f"{data.get('pearson') or 0:.3f}")
             c4.metric("MAE", f"{data.get('mae') or 0:.3f}")
-            st.write("MAE:", data.get("mae"), " | MSE:", data.get("mse"))
             st.json(data)
         else:
             st.warning("No human-labeled data yet. Run evaluations with human_score set, or use the seed script.")
@@ -107,14 +149,15 @@ elif page == "Drift Detection":
     if len(batch_list) < 2:
         st.info("Need at least two batches. Use the seed script or evaluate with different batch_ids.")
     else:
-        ref = st.selectbox("Reference batch", batch_list)
-        cur = st.selectbox("Current batch", [b for b in batch_list if b != ref])
+        batch_list = sorted(batch_list)
+        ref = st.selectbox("Reference batch", batch_list, index=batch_list.index("ref-2024-q4") if "ref-2024-q4" in batch_list else 0)
+        others = [b for b in batch_list if b != ref]
+        cur = st.selectbox("Current batch", others, index=len(others) - 1)
         if st.button("Detect Drift"):
-            # The route expects query params in this simple design; we call via GET-like or adjust
-            # For simplicity we use a direct call pattern
             try:
-                r = httpx.post(
-                    f"{API}/drift",
+                r = send(
+                    "POST",
+                    "/drift",
                     params={
                         "current_batch_id": cur,
                         "reference_batch_id": ref,
@@ -138,7 +181,7 @@ elif page == "Drift Detection":
 
 # ---------- Stats ----------
 elif page == "Stats & Batches":
-    st.header("Rmaent Statistics")
+    st.header("Recent statistics")
     data = api_get("/stats", limit=500)
     if data and data.get("count", 0) > 0:
         c1, c2, c3, c4 = st.columns(4)
@@ -164,4 +207,4 @@ elif page == "Prompt Versions":
         st.info("No prompt versions stored yet.")
 
 st.sidebar.markdown("---")
-st.sidebar.caption("LLM Judge Monitor v1.0 · Research + Production ready")
+st.sidebar.caption("LLM Judge Monitor v1.0")

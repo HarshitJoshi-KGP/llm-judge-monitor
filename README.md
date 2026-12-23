@@ -1,5 +1,9 @@
 # LLM Judge Evaluation & Monitoring Framework
 
+[![tests](https://github.com/HarshitJoshi-KGP/llm-judge-monitor/actions/workflows/tests.yml/badge.svg)](https://github.com/HarshitJoshi-KGP/llm-judge-monitor/actions/workflows/tests.yml)
+
+![Dashboard](docs/dashboard.png)
+
 A lightweight system for scoring LLM outputs, measuring agreement with human labels, and detecting when the automated judge itself drifts.
 
 Designed as a practical systems layer around LLM-as-judge research (single judge vs hierarchy, calibration, confidence from disagreement).
@@ -39,25 +43,27 @@ python -m venv .venv
 source .venv/bin/activate          # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
 
-python scripts/init_db.py
-python scripts/seed_demo.py
-
-# Terminal 1 – API
-uvicorn app.main:app --reload --port 8000
-
-# Terminal 2 – Dashboard
-streamlit run dashboard/app.py --server.port 8501
+streamlit run dashboard/app.py
 ```
 
-- API docs: http://localhost:8000/docs  
-- Dashboard: http://localhost:8501  
+The dashboard runs the API inside its own process on a temporary database with demo data. To host it on
+Streamlit Community Cloud, set the main file to `dashboard/app.py`. No secrets needed.
+
+To run the API separately, with a database that is kept:
+
+```bash
+python scripts/init_db.py
+python scripts/seed_demo.py
+uvicorn app.main:app --port 8000                                      # docs at http://localhost:8000/docs
+API_URL=http://localhost:8000/api/v1 streamlit run dashboard/app.py   # second terminal
+```
 
 ### Optional real LLM judge
 
 ```bash
 export OPENAI_API_KEY=sk-...
 export OPENAI_BASE_URL=https://api.groq.com/openai/v1   # or any compatible endpoint
-export DEFAULT_JUDGE_MODEL=llama-3.1-8b-instant
+export DEFAULT_JUDGE_MODEL=openai/gpt-oss-20b
 ```
 
 When the key is present, `use_hierarchy=false` uses the real model. For `use_hierarchy=true`:

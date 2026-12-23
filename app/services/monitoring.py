@@ -19,14 +19,13 @@ class MonitoringService:
         if not rows:
             return {"n_samples": 0, "message": "No human-labeled evaluations found"}
 
-        if use_hierarchy:
-            preds = [r.hierarchy_score for r in rows if r.hierarchy_score is not None]
-        else:
-            preds = [r.single_score for r in rows if r.single_score is not None]
-        humans = [r.human_score for r in rows if r.human_score is not None]
-
-        n = min(len(preds), len(humans))
-        return full_calibration_report(preds[:n], humans[:n])
+        # Keep each score with its own human label: rows without this kind of score are skipped as pairs.
+        pairs = [(r.hierarchy_score if use_hierarchy else r.single_score, r.human_score) for r in rows]
+        pairs = [(score, human) for score, human in pairs if score is not None]
+        if not pairs:
+            return {"n_samples": 0, "message": "No human-labeled evaluations have this kind of score"}
+        preds, humans = zip(*pairs)
+        return full_calibration_report(list(preds), list(humans))
 
     def compute_drift(
         self,
