@@ -167,10 +167,11 @@ elif page == "Drift Detection":
                 )
                 r.raise_for_status()
                 report = r.json()
-                c1, c2, c3 = st.columns(3)
+                c1, c2, c3, c4 = st.columns(4)
                 c1.metric("PSI", f"{report['psi']:.4f}", delta="drift" if report["significant_drift"] else "stable")
                 c2.metric("KL Divergence", f"{report['kl_divergence']:.4f}")
                 c3.metric("Mean Shift", f"{report['mean_score_shift']:.3f}")
+                c4.metric("p-value", f"{report['p_value']:.3f}")
                 if report["significant_drift"]:
                     st.error(report["recommendation"])
                 else:

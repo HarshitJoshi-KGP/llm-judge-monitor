@@ -14,7 +14,7 @@ Designed as a practical systems layer around LLM-as-judge research (single judge
 - Disagreement-based confidence score
 - Versioned prompt templates (create / list via API)
 - Calibration metrics against human labels: Spearman, Pearson, MAE, MSE
-- Drift detection between batches: Population Stability Index (PSI) + KL divergence
+- Drift detection between batches: PSI and KL divergence for size, plus a significance test (paired when both batches score the same answers, permutation otherwise)
 - Request logging to SQLite (scores, latency, human labels, batch id)
 - Simple in-process cache (still writes an Evaluation row on hits so batches stay complete)
 - FastAPI service with OpenAPI docs
@@ -119,7 +119,10 @@ tests/
 
 - **Spearman / Pearson** – rank and linear correlation with human scores
 - **MAE / MSE** – absolute and squared error on the 0–10 scale
-- **PSI + KL** – distribution shift between two batches
+- **PSI + KL** – distribution shift between two batches. PSI alone is misleading on small batches: with 30 scores
+  each, two batches from the same judge crossed the usual 0.2 threshold 98% of the time. An alarm therefore also needs
+  p < 0.05, which brings false alarms to about 5%. With 30 scores per batch it finds a 1-point shift only about 30% of
+  the time, so score the same answers again (paired) or use 200 or more.
 - **Confidence** – `1 - normalized_std` across hierarchy members
 
 

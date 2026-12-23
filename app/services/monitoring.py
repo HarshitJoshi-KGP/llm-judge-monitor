@@ -1,4 +1,4 @@
-from typing import Optional, List
+from typing import List, Optional, Tuple
 from sqlalchemy.orm import Session
 from app.db.models import Evaluation, DriftSnapshot
 from app.metrics.calibration import full_calibration_report
@@ -33,24 +33,27 @@ class MonitoringService:
         reference_batch_id: str,
         use_hierarchy: bool = True,
     ) -> dict:
-        def scores(batch_id: str) -> List[float]:
+        def scores(batch_id: str) -> List[Tuple[Tuple[str, str], float]]:
             rows = self.db.query(Evaluation).filter(Evaluation.batch_id == batch_id).all()
-            out: List[float] = []
+            out = []
             for r in rows:
                 # Prefer the hierarchy score; fall back to the single-judge score so
                 # batches scored without a hierarchy are still comparable.
                 s = r.hierarchy_score if use_hierarchy and r.hierarchy_score is not None else r.single_score
                 if s is not None:
-                    out.append(s)
+                    out.append(((r.input_text, r.output_text), s))
             return out
 
-        ref = scores(reference_batch_id)
-        cur = scores(current_batch_id)
+        ref_rows, cur_rows = scores(reference_batch_id), scores(current_batch_id)
+        ref, cur = [s for _, s in ref_rows], [s for _, s in cur_rows]
+        by_answer = dict(cur_rows)
+        pairs = [(s, by_answer[key]) for key, s in dict(ref_rows).items() if key in by_answer]
         report = detect_drift(
             ref,
             cur,
             psi_threshold=self.settings.psi_threshold,
             kl_threshold=self.settings.kl_threshold,
+            pairs=pairs,
         )
         report["batch_id"] = current_batch_id
         report["reference_batch_id"] = reference_batch_id

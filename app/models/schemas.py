@@ -74,6 +74,7 @@ class DriftReport(BaseModel):
     psi: float
     kl_divergence: float
     mean_score_shift: float
+    p_value: float = 1.0
     significant_drift: bool
     insufficient_data: bool = False
     n_samples: int

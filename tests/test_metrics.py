@@ -45,3 +45,18 @@ def test_detect_drift():
     assert "psi" in report
     assert "significant_drift" in report
     assert report["n_samples"] == len(cur)
+
+
+def test_small_batches_from_the_same_judge_rarely_raise_an_alarm():
+    """Regression: PSI alone raised a false alarm on over 90% of batches this small."""
+    import numpy as np
+    rng = np.random.default_rng(0)
+    alarms = [detect_drift(rng.normal(7, 1.5, 30).tolist(), rng.normal(7, 1.5, 30).tolist())["significant_drift"]
+              for _ in range(100)]
+    assert sum(alarms) <= 12
+
+
+def test_a_real_shift_is_still_found():
+    import numpy as np
+    rng = np.random.default_rng(0)
+    assert detect_drift(rng.normal(7, 1, 50).tolist(), rng.normal(5, 1, 50).tolist())["significant_drift"]
