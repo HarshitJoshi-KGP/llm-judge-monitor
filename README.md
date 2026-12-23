@@ -1,6 +1,7 @@
 # LLM Judge Evaluation & Monitoring Framework
 
 [![tests](https://github.com/HarshitJoshi-KGP/llm-judge-monitor/actions/workflows/tests.yml/badge.svg)](https://github.com/HarshitJoshi-KGP/llm-judge-monitor/actions/workflows/tests.yml)
+[![Live demo](https://img.shields.io/badge/demo-Streamlit-ff4b4b.svg)](https://bsolwbeumuzewuyl4g6x9r.streamlit.app/)
 
 ![Dashboard](docs/dashboard.png)
 
